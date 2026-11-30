@@ -398,6 +398,9 @@ impl SiteData {
         let mut members_out = BTreeMap::new();
         for (id, p) in g.raiding_players(now_ms) {
             let Some(m) = members.get(&id) else { continue };
+            if m.bot {
+                continue;
+            }
             let attended = raids
                 .iter()
                 .filter(|v| {
@@ -454,6 +457,8 @@ impl SiteData {
         ids.extend(g.raiding_players(now_ms).map(|(id, _)| id));
         ids.sort_unstable();
         ids.dedup();
+        // Bot accounts are not people, whatever the ledger credited them.
+        ids.retain(|id| !members.get(id).is_some_and(|m| m.bot));
         for id in ids {
             people.insert(
                 name(&id),

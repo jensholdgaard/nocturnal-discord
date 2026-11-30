@@ -1127,7 +1127,9 @@ pub fn voice_members_in(
         .collect()
 }
 
-/// Members currently in a voice channel, from the gateway cache.
+/// Members currently in a voice channel, from the gateway cache. Bot
+/// accounts are left out (2026-11-30): a music bot or the guild's own bot
+/// sitting in the raid channel was being ticked DKP like a raider.
 pub fn voice_members(
     ctx: &serenity::Context,
     discord_guild: u64,
@@ -1140,6 +1142,14 @@ pub fn voice_members(
         .voice_states
         .iter()
         .filter(|(_, vs)| vs.channel_id.map(|c| c.get()) == Some(channel))
+        .filter(|(user, vs)| {
+            let bot = guild
+                .members
+                .get(user)
+                .map(|m| m.user.bot)
+                .or_else(|| vs.member.as_ref().map(|m| m.user.bot));
+            !bot.unwrap_or(false)
+        })
         .map(|(user, _)| user.get())
         .collect()
 }

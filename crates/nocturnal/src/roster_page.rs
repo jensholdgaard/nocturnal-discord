@@ -42,6 +42,10 @@ pub struct MemberInfo {
     /// "Guild Leader" / "Officer" / "Member" / "" (not in the guild).
     pub guild_role: String,
     pub in_guild: bool,
+    /// A Discord bot account (a music bot, the guild's own). Bots sat in the
+    /// raid voice channel and were ticked like raiders, so they reached the
+    /// roster with DKP (2026-11-30); the site leaves them out.
+    pub bot: bool,
 }
 
 /// The captured sheet theme. See the module doc.
@@ -414,6 +418,7 @@ async fn resolve_members(
                     username: m.user.name.clone(),
                     guild_role: guild_role.to_owned(),
                     in_guild: true,
+                    bot: m.user.bot,
                 }
             }
             Err(_) => match serenity::UserId::new(id).to_user(http).await {
@@ -422,6 +427,7 @@ async fn resolve_members(
                     username: u.name,
                     guild_role: String::new(),
                     in_guild: false,
+                    bot: u.bot,
                 },
                 Err(_) => continue,
             },
@@ -754,6 +760,7 @@ mod tests {
                 username: "asberdies".into(),
                 guild_role: "Member".into(),
                 in_guild: true,
+                bot: false,
             },
         );
         members.insert(
@@ -763,6 +770,7 @@ mod tests {
                 username: "nomain".into(),
                 guild_role: "Member".into(),
                 in_guild: true,
+                bot: false,
             },
         );
         let site = render_site(l.state().guild(1).unwrap(), &members, now, &[]);
@@ -780,6 +788,59 @@ mod tests {
                 .unwrap()
                 .len(),
             2
+        );
+    }
+
+    /// A Discord bot that ended up on the roster (it sat in the raid voice
+    /// channel and was ticked) is not a person on the site.
+    #[test]
+    fn bot_accounts_are_left_off_the_site() {
+        use nocturnal_core::{Actor, Command, Ctx, Ledger};
+        let mut l = Ledger::new();
+        let ctx = Ctx {
+            guild: 1,
+            actor: Actor::System,
+            now_ms: 1_787_853_613_551,
+        };
+        for (player, name) in [(7, "Shaku"), (9, "Jukebox")] {
+            let envs = l
+                .propose(
+                    &ctx,
+                    &Command::SetRosterCharacter {
+                        player,
+                        character: RosterCharacter {
+                            name: name.into(),
+                            class: "Shaman".into(),
+                            level: 60,
+                            aa: None,
+                            profile_url: None,
+                            access: vec![],
+                            main: Some(MainRank::Main),
+                        },
+                        replace: false,
+                    },
+                )
+                .unwrap();
+            l.commit(&envs);
+        }
+        let mut members = HashMap::new();
+        for (id, name, bot) in [(7, "Shaku", false), (9, "Jukebox", true)] {
+            members.insert(
+                id,
+                MemberInfo {
+                    display_name: name.into(),
+                    username: name.to_lowercase(),
+                    guild_role: "Member".into(),
+                    in_guild: true,
+                    bot,
+                },
+            );
+        }
+        let site = render_site(l.state().guild(1).unwrap(), &members, ctx.now_ms, &[]);
+        assert!(site["people"].get("Shaku").is_some());
+        assert!(
+            site["people"].get("Jukebox").is_none(),
+            "the bot is left out"
         );
     }
 
@@ -820,6 +881,7 @@ mod tests {
                 username: "asberdies".into(),
                 guild_role: "Officer".into(),
                 in_guild: true,
+                bot: false,
             },
         );
         let j = render(l.state().guild(1).unwrap(), &members, ctx.now_ms);
