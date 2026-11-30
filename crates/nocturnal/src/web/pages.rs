@@ -21,7 +21,9 @@ function placeTip(x,y){const w=tip.offsetWidth,h=tip.offsetHeight;tip.style.left
 document.addEventListener('mouseover',e=>{const el=e.target.closest('[data-tip]');if(!el)return;tip.textContent=el.dataset.tip;tip.hidden=false;placeTip(e.clientX,e.clientY);});
 document.addEventListener('mousemove',e=>{if(!tip.hidden)placeTip(e.clientX,e.clientY);});
 document.addEventListener('mouseout',e=>{if(e.target.closest&&e.target.closest('[data-tip]'))tip.hidden=true;});
-const rq=document.getElementById('rq');if(rq){rq.addEventListener('input',()=>{const q=rq.value.trim().toLowerCase();document.querySelectorAll('#rt tbody tr:not(.counts)').forEach(tr=>{tr.style.display=!q||tr.textContent.toLowerCase().includes(q)?'':'none';});});}
+const rq=document.getElementById('rq');if(rq){rq.addEventListener('input',()=>{const q=rq.value.trim().toLowerCase();document.querySelectorAll('#rt tbody tr').forEach(tr=>{tr.hidden=!!q&&!tr.textContent.toLowerCase().includes(q);});document.querySelectorAll('.clscard').forEach(sec=>{const cm=!!q&&sec.querySelector('h2').textContent.toLowerCase().includes(q);let any=false;sec.querySelectorAll('tbody tr').forEach(tr=>{const hit=!q||cm||tr.textContent.toLowerCase().includes(q);tr.hidden=!hit;any=any||hit;});sec.hidden=!any;});});}
+document.querySelectorAll('table.sortable').forEach(t=>{t.querySelectorAll('th[data-k]').forEach((th,i)=>{th.tabIndex=0;const go=()=>{const num=th.dataset.k==='n';const asc=th.getAttribute('aria-sort')==='descending'||(!th.hasAttribute('aria-sort')&&!num);t.querySelectorAll('th[aria-sort]').forEach(h=>h.removeAttribute('aria-sort'));th.setAttribute('aria-sort',asc?'ascending':'descending');const tb=t.tBodies[0];const v=tr=>tr.cells[i].dataset.v||'';[...tb.rows].sort((a,b)=>{const x=v(a),y=v(b);const c=num?(parseFloat(x)-parseFloat(y)):x.localeCompare(y,undefined,{sensitivity:'base'});return asc?c:-c;}).forEach(r=>tb.appendChild(r));};th.addEventListener('click',go);th.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go();}});});});
+const vm=document.getElementById('v-members'),vc=document.getElementById('v-class');if(vm&&vc){const show=c=>{document.getElementById('view-members').hidden=c;document.getElementById('view-class').hidden=!c;vm.setAttribute('aria-pressed',String(!c));vc.setAttribute('aria-pressed',String(c));};vm.addEventListener('click',()=>{show(false);history.replaceState(null,'','#members');});vc.addEventListener('click',()=>{show(true);history.replaceState(null,'','#by-class');});if(location.hash==='#by-class')show(true);}
 const so=document.getElementById('signout');if(so)so.addEventListener('click',async()=>{try{await fetch('/perses/api/auth/logout',{credentials:'include'});}catch(e){}location.href='/';});
 fetch('/perses/api/v1/user/whoami').then(r=>r.ok?r.json():null).then(u=>{const w=document.getElementById('who');if(!w)return;const n=u&&u.metadata&&u.metadata.name;w.innerHTML=n?('signed in as <b>'+n.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))+'</b> · <button class="namelink" id="signout">sign out</button>'):'not signed in';const so=document.getElementById('signout');if(so)so.addEventListener('click',async()=>{try{await fetch('/perses/api/auth/logout',{credentials:'include'});}catch(e){}location.href='/';});}).catch(()=>{});
 "#;
@@ -714,12 +716,18 @@ pub fn character(data: &SiteData, name: &str) -> String {
 }
 
 pub fn roster(data: &SiteData) -> String {
-    // The matrix, from the same people the roster payload lists.
+    // Two views of the same people (2026-11-30). Until now the page was the
+    // sheet's member x class matrix with DKP in a collapsed card under it;
+    // officers found the grid hard to read and missed DKP and sorting there
+    // (guild chat, 2026-11-30). So: a member list that carries DKP and
+    // sorts on any column, and a plain list per class. Both are filtered by
+    // the one search box; the view is remembered in the address (#by-class).
+    let rows = roster_rows(data);
     let classes = nocturnal_core::CLASSES;
     let body = html! {
         div class="eyebrow" { "Who can we field" }
         h1 { "Roster" }
-        p class="lede" { "The matrix the guild already uses, from the ledger." }
+        p class="lede" { (rows.len()) " members, from the ledger. Click a column to sort; DKP and attendance are the same numbers as the bid buttons use." }
         // Profile coverage (2026-09-08): who the bid buttons and the upgrade
         // line can see, and who they cannot. A number to lean on, not an alarm.
         @if let Some(c) = &data.coverage {
@@ -743,60 +751,199 @@ pub fn roster(data: &SiteData) -> String {
                 }
             }
         }
-        // DKP standings (2026-09-30): the balances an officer used to open the
-        // sheet for, beside the coverage card and built the same way. Members
-        // with neither a raid nor a balance are left out, so the list is the
-        // guild that raids, not everyone who ever joined the Discord.
-        @let standings = dkp_standings(data);
-        @if !standings.is_empty() {
-            div class="card" {
-                details {
-                    summary { b { "DKP standings" } " · " (standings.len()) " members, highest first" }
-                    div class="tablewrap" { table class="dkp" {
-                        thead { tr {
-                            th { "Member" } th class="num" { "DKP" }
-                            th class="num" title="Best 8 of the last 10 raid weeks" { "Attendance" }
-                            th class="num" { "Raids" } th { "Last active" }
-                        } }
-                        tbody { @for m in &standings { tr {
-                            td { (name_link(&m.name)) }
-                            td class="num brassx" { (fmt(m.dkp)) }
-                            td class="num" { (format!("{:.1}", m.attendance)) "%" }
-                            td class="num" { (m.raids_attended) }
-                            td class="mut" { @if m.last_active_ms > 0 { (ago(data.generated_ms, m.last_active_ms)) } }
-                        } } }
-                    } }
-                }
+        div class="rosterbar" {
+            div class="raidpick" role="group" aria-label="Roster view" {
+                button type="button" id="v-members" aria-pressed="true" { "Members" }
+                button type="button" id="v-class" aria-pressed="false" { "By class" }
             }
+            input type="search" id="rq" placeholder="Filter by member, character or class" aria-label="Filter roster";
         }
-        input type="search" id="rq" placeholder="Filter by member or character" aria-label="Filter roster";
-        div class="tablewrap matrix" { table id="rt" {
-            thead { tr { th { "Member" } @for c in classes { th class="cls" { (c) } } th { "Discord" } } }
-            tbody { @for (name, p) in &data.people { tr {
-                td { (name_link(name)) }
-                @for c in classes {
-                    @let cs: Vec<&crate::site::CharacterView> = p.characters.iter().filter(|x| x.class == *c).collect();
-                    @let cls = cs.first().map(|x| match (x.main, x.level) { (Some(_), _) => "cls m", (None, 60) => "cls l60", _ => "cls low" }).unwrap_or("");
-                    td class=(cls) { @for (i, x) in cs.iter().enumerate() { @if i > 0 { ", " } (x.name) " (" (match x.main { Some(nocturnal_core::MainRank::Main) => "M-", Some(nocturnal_core::MainRank::Second) => "M2-", None => "" }) (x.level) ")" } }
+        div id="view-members" {
+            div class="tablewrap" { table id="rt" class="sortable" {
+                thead { tr {
+                    th data-k="t" { "Member" }
+                    th data-k="t" { "Main" }
+                    th data-k="t" { "Class" }
+                    th data-k="n" class="num" aria-sort="descending" { "DKP" }
+                    th data-k="n" class="num" title="Best 8 of the last 10 raid weeks" { "Attendance" }
+                    th data-k="n" class="num" { "Raids" }
+                    th data-k="n" { "Last active" }
+                    th data-k="t" { "Other characters" }
+                } }
+                tbody { @for r in &rows { tr class=[(!r.raiding).then_some("idle")] {
+                    td data-v=(r.name) { (name_link(&r.name)) }
+                    @match r.main {
+                        Some(c) => {
+                            td data-v=(c.name) { (c.name) " " span class="mut" { (c.level) } }
+                            td data-v=(c.class) { (c.class) }
+                        }
+                        None => { td data-v="" class="mut" { "—" } td data-v="" {} }
+                    }
+                    @match r.member {
+                        Some(m) => {
+                            td class="num brassx" data-v=(m.dkp) { (fmt(m.dkp)) }
+                            td class="num" data-v=(format!("{:.1}", m.attendance)) { (format!("{:.1}", m.attendance)) "%" }
+                            td class="num" data-v=(m.raids_attended) { (m.raids_attended) }
+                            td class="mut" data-v=(m.last_active_ms) { @if m.last_active_ms > 0 { (ago(data.generated_ms, m.last_active_ms)) } }
+                        }
+                        None => { td class="num mut" data-v="-1e18" { "—" } td class="num" data-v="-1" {} td class="num" data-v="-1" {} td data-v="0" {} }
+                    }
+                    td class="alts" data-v=(r.others.len()) { @for (i, c) in r.others.iter().enumerate() {
+                        @if i > 0 { ", " }
+                        span title=(format!("{} {}", c.level, c.class)) { (c.name) } " " span class="mut" { (rank_tag(c)) (c.level) " " (short_class(&c.class)) }
+                    } }
+                } } }
+            } }
+        }
+        div id="view-class" hidden {
+            div class="bycls" { @for cls in classes {
+                @let chars = class_list(&rows, cls);
+                @if !chars.is_empty() {
+                    @let mains = chars.iter().filter(|(c, _)| c.main == Some(nocturnal_core::MainRank::Main)).count();
+                    @let seconds = chars.iter().filter(|(c, _)| c.main == Some(nocturnal_core::MainRank::Second)).count();
+                    section class="clscard" {
+                        h2 { (cls) " " span class="mut cnt" { (mains) " main" @if mains != 1 { "s" } " · " (seconds) " M2 · " (chars.len() - mains - seconds) " other" } }
+                        table { tbody { @for (c, r) in &chars { tr class=[(!r.raiding).then_some("idle")] {
+                            td class=[(c.main == Some(nocturnal_core::MainRank::Main)).then_some("m")] { (c.name) }
+                            td class="num mut" { (rank_tag(c)) (c.level) }
+                            td { (name_link(&r.name)) }
+                            td class="num brassx" { @if let Some(m) = r.member { (fmt(m.dkp)) } }
+                        } } } }
+                    }
                 }
-                td class="mut" { (p.discord.clone().unwrap_or_default()) }
-            } } }
-        } }
+            } }
+        }
+        p class="mut" style="font-size:13px" { "Greyed rows have not raided recently. M = main, M2 = second main." }
         (discord_box("Add or change a character?"))
     };
     layout_full("Roster", "roster", body, false, true)
 }
 
-/// The roster's DKP card: every member who has raided or holds a balance,
-/// highest DKP first, ties by name so the order never shuffles between renders.
-fn dkp_standings(data: &SiteData) -> Vec<&crate::site::MemberView> {
-    let mut rows: Vec<&crate::site::MemberView> = data
+/// One member on the roster page: their characters split into the main (or
+/// the highest level, when none is marked) and the rest, and their DKP row
+/// when they have one.
+struct RosterRow<'a> {
+    name: String,
+    raiding: bool,
+    main: Option<&'a crate::site::CharacterView>,
+    others: Vec<&'a crate::site::CharacterView>,
+    all: Vec<&'a crate::site::CharacterView>,
+    member: Option<&'a crate::site::MemberView>,
+}
+
+/// Everyone on the roster or raiding, highest DKP first, ties by name so the
+/// order never shuffles between renders. The page's sort starts from here.
+fn roster_rows(data: &SiteData) -> Vec<RosterRow<'_>> {
+    let by_name: std::collections::HashMap<&str, &crate::site::MemberView> = data
         .members
         .values()
-        .filter(|m| m.raids_attended > 0 || m.dkp != 0)
+        .map(|m| (m.name.as_str(), m))
         .collect();
-    rows.sort_by(|a, b| b.dkp.cmp(&a.dkp).then_with(|| a.name.cmp(&b.name)));
+    let row = |name: &str, raiding: bool, chars| {
+        roster_row(name, raiding, chars, by_name.get(name).copied())
+    };
+    let mut rows: Vec<RosterRow<'_>> = data
+        .people
+        .iter()
+        .map(|(name, p)| row(name, p.raiding, &p.characters))
+        .collect();
+    // Members are raiders, and raiders are people, so this adds no one on a
+    // real render; it keeps a balance from vanishing if the two ever differ.
+    for m in data.members.values() {
+        if !data.people.contains_key(&m.name) {
+            rows.push(row(&m.name, true, &m.characters));
+        }
+    }
+    let dkp = |r: &RosterRow<'_>| r.member.map_or(i64::MIN, |m| m.dkp);
+    rows.sort_by(|a, b| dkp(b).cmp(&dkp(a)).then_with(|| a.name.cmp(&b.name)));
     rows
+}
+
+fn roster_row<'a>(
+    name: &str,
+    raiding: bool,
+    chars: &'a [crate::site::CharacterView],
+    member: Option<&'a crate::site::MemberView>,
+) -> RosterRow<'a> {
+    let mut all: Vec<&crate::site::CharacterView> = chars.iter().collect();
+    all.sort_by(|a, b| {
+        main_rank(a)
+            .cmp(&main_rank(b))
+            .then(b.level.cmp(&a.level))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    RosterRow {
+        name: name.to_owned(),
+        raiding,
+        main: all.first().copied(),
+        others: all.iter().skip(1).copied().collect(),
+        all,
+        member,
+    }
+}
+
+/// Mains first, then second mains, then everything else.
+fn main_rank(c: &crate::site::CharacterView) -> u8 {
+    match c.main {
+        Some(nocturnal_core::MainRank::Main) => 0,
+        Some(nocturnal_core::MainRank::Second) => 1,
+        None => 2,
+    }
+}
+
+/// A class's characters for the by-class view: mains, then second mains, then
+/// the rest; higher level first within each.
+fn class_list<'a>(
+    rows: &'a [RosterRow<'a>],
+    class: &str,
+) -> Vec<(&'a crate::site::CharacterView, &'a RosterRow<'a>)> {
+    let mut out: Vec<_> = rows
+        .iter()
+        .flat_map(|r| {
+            r.all
+                .iter()
+                .filter(|c| c.class == class)
+                .map(move |c| (*c, r))
+        })
+        .collect();
+    out.sort_by(|(a, ra), (b, rb)| {
+        main_rank(a)
+            .cmp(&main_rank(b))
+            .then(rb.raiding.cmp(&ra.raiding))
+            .then(b.level.cmp(&a.level))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    out
+}
+
+fn rank_tag(c: &crate::site::CharacterView) -> &'static str {
+    match c.main {
+        Some(nocturnal_core::MainRank::Main) => "M-",
+        Some(nocturnal_core::MainRank::Second) => "M2-",
+        None => "",
+    }
+}
+
+/// The three-letter class names the game and the raid window use.
+fn short_class(class: &str) -> &str {
+    match class {
+        "Bard" => "BRD",
+        "Beastlord" => "BST",
+        "Cleric" => "CLR",
+        "Druid" => "DRU",
+        "Enchanter" => "ENC",
+        "Magician" => "MAG",
+        "Monk" => "MNK",
+        "Necromancer" => "NEC",
+        "Paladin" => "PAL",
+        "Ranger" => "RNG",
+        "Rogue" => "ROG",
+        "Shadow Knight" | "Shadowknight" => "SHD",
+        "Shaman" => "SHM",
+        "Warrior" => "WAR",
+        "Wizard" => "WIZ",
+        other => other,
+    }
 }
 
 pub fn loot(data: &SiteData) -> String {

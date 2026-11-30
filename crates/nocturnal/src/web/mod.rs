@@ -249,40 +249,99 @@ mod tests {
         );
     }
 
-    /// The roster's DKP card lists who raided, highest balance first, and
-    /// leaves out anyone with no raids and no balance.
+    /// The roster's member list carries DKP and starts highest first; the
+    /// by-class view lists each character under its class with its owner.
     #[test]
-    fn the_roster_shows_dkp_standings_highest_first() {
+    fn the_roster_lists_members_by_dkp_and_characters_by_class() {
         let site = fixture();
         {
             let mut guard = site.write().unwrap();
             let data = std::sync::Arc::make_mut(guard.as_mut().unwrap());
-            for (login, name, dkp, raids) in [("shaku", "Shaku", 350, 4), ("idle", "Idler", 0, 0)] {
+            data.members.insert(
+                "shaku".into(),
+                MemberView {
+                    name: "Shaku".into(),
+                    discord: "Asberdies".into(),
+                    dkp: 350,
+                    attendance: 40.0,
+                    raids_attended: 4,
+                    last_active_ms: 1_787_853_613_551,
+                    history: vec![],
+                    characters: vec![],
+                },
+            );
+        }
+        let body = String::from_utf8(respond("/roster", &site, None).body).unwrap();
+        let list = &body[body.find("id=\"rt\"").expect("the member list")..];
+        let list = &list[..list.find("</table>").unwrap()];
+        let shaku = list.find(">Shaku<").expect("Shaku listed");
+        let controels = list.find(">Controels<").expect("Controels listed");
+        assert!(shaku < controels, "350 DKP before 201");
+        assert!(list.contains("350"), "DKP is on the list itself");
+        let by_class = &body[body.find("id=\"view-class\"").expect("the class view")..];
+        assert!(
+            by_class.contains("class=\"clscard\"") && by_class.contains("Bard"),
+            "a card per class with characters"
+        );
+    }
+
+    /// Not a test: writes the roster page with a made-up guild to
+    /// $ROSTER_PREVIEW so it can be looked at in a browser.
+    #[test]
+    #[ignore]
+    fn write_roster_preview() {
+        let Ok(out) = std::env::var("ROSTER_PREVIEW") else {
+            return;
+        };
+        let site = fixture();
+        {
+            let mut guard = site.write().unwrap();
+            let data = std::sync::Arc::make_mut(guard.as_mut().unwrap());
+            let classes = nocturnal_core::CLASSES;
+            for i in 0..36usize {
+                let name = format!("Member{i:02}");
+                let mut chars = vec![CharacterView {
+                    name: format!("{name}main"),
+                    class: classes[i % 15].into(),
+                    level: 60,
+                    aa: None,
+                    main: Some(nocturnal_core::MainRank::Main),
+                    profile_url: None,
+                }];
+                for k in 0..(i % 4) {
+                    chars.push(CharacterView {
+                        name: format!("{name}alt{k}"),
+                        class: classes[(i * 7 + k * 3) % 15].into(),
+                        level: 50 + (i as u8 + k as u8) % 11,
+                        aa: None,
+                        main: (k == 0).then_some(nocturnal_core::MainRank::Second),
+                        profile_url: None,
+                    });
+                }
+                data.people.insert(
+                    name.clone(),
+                    PersonView {
+                        discord: Some(name.clone()),
+                        characters: chars,
+                        raiding: i % 9 != 8,
+                    },
+                );
                 data.members.insert(
-                    login.into(),
+                    name.to_lowercase(),
                     MemberView {
-                        name: name.into(),
-                        discord: name.into(),
-                        dkp,
-                        attendance: 40.0,
-                        raids_attended: raids,
-                        last_active_ms: 1_787_853_613_551,
+                        name: name.clone(),
+                        discord: name,
+                        dkp: ((i * 7919) % 3000) as i64,
+                        attendance: ((i * 37) % 100) as f64,
+                        raids_attended: i % 30,
+                        last_active_ms: 1_787_853_613_551 - (i as i64) * 86_400_000,
                         history: vec![],
                         characters: vec![],
                     },
                 );
             }
         }
-        let body = String::from_utf8(respond("/roster", &site, None).body).unwrap();
-        let card = &body[body.find("DKP standings").expect("the card")..];
-        assert!(
-            card.contains("2 members"),
-            "Shaku and Controels, not the idler"
-        );
-        let shaku = card.find("Shaku").unwrap();
-        let controels = card.find("Controels").unwrap();
-        assert!(shaku < controels, "350 DKP before 201");
-        assert!(!card[..card.find("</table>").unwrap()].contains("Idler"));
+        std::fs::write(out, respond("/roster", &site, None).body).unwrap();
     }
 
     #[test]
