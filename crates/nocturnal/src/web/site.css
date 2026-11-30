@@ -56,9 +56,6 @@ tr:last-child td{border-bottom:0} .num{text-align:right}
 .hist small{display:block;color:var(--muted)}
 .discord{margin-top:34px;padding:14px 16px;border:1px dashed var(--line-strong);border-radius:8px;color:var(--muted);font-size:14px}
 .discord code{background:var(--surface-2);padding:1px 6px;border-radius:4px;color:var(--text)}
-.matrix td.cls{font-size:12px;white-space:nowrap}.matrix td.cls.m{color:var(--brass);font-weight:700}.matrix td.cls.l60{color:var(--text)}.matrix td.cls.low{color:var(--muted)}
-.matrix th.cls{writing-mode:vertical-rl;transform:rotate(180deg);padding:8px 4px;white-space:nowrap}
-.matrix .counts td{background:var(--surface-2);font-weight:700;text-align:center}
 input[type=search]{width:100%;max-width:360px;padding:9px 12px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);color:var(--text);font:inherit;margin:6px 0 12px}
 .namelink{background:none;border:0;padding:0;font:inherit;color:var(--text);cursor:pointer;text-decoration:underline dotted var(--line-strong);text-underline-offset:3px}
 .namelink:hover{color:var(--accent)}
@@ -96,3 +93,15 @@ ul.stale{columns:2;column-gap:24px;margin:8px 0 0;padding-left:18px}ul.stale li{
 
 /* DKP standings on the roster (2026-09-30) */
 table.dkp{margin-top:10px}table.dkp td,table.dkp th{padding:4px 10px}
+
+/* The roster's two views (2026-11-30): a sortable member list and a list per class */
+[hidden]{display:none!important}
+.rosterbar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;margin:8px 0 4px}.rosterbar .raidpick{margin:0}.rosterbar input[type=search]{margin:0}
+table.sortable th[data-k]{cursor:pointer;user-select:none}table.sortable th[data-k]:hover{color:var(--text)}
+table.sortable th[aria-sort="ascending"]::after{content:" ▲"}table.sortable th[aria-sort="descending"]::after{content:" ▼"}
+#rt td{padding:6px 10px}#rt td.alts{font-size:13px;min-width:220px}
+tr.idle td{opacity:.55}
+.bycls{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;align-items:start}
+.clscard{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.clscard h2{margin:0 0 6px;font-size:22px}.clscard h2 .cnt{font:13px "Atkinson Hyperlegible",system-ui,sans-serif}
+.clscard td{padding:4px 6px;font-size:14px}.clscard td.num{white-space:nowrap}.clscard td.m{color:var(--brass);font-weight:700}
